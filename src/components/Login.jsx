@@ -1,163 +1,227 @@
 import { useState } from 'react';
-import { Lock, User, Shield, Scissors, Users } from 'lucide-react';
+import { Lock, Mail, Loader2, User } from 'lucide-react';
+import api from '../api';
+import { ROLES, normalizeRole, extractRoleFromToken } from '../utils/roleHelper';
 
-const ROLES = {
-  ADMIN: 'admin',
-  BARBER: 'barber',
-  CUSTOMER: 'customer'
-};
-
-// Mock users database
-const users = {
-  admin: { password: 'admin123', role: ROLES.ADMIN },
-  barber: { password: 'barber123', role: ROLES.BARBER },
-  customer: { password: 'customer123', role: ROLES.CUSTOMER }
-};
-
-export function Login({ onLogin }) {
-  const [username, setUsername] = useState('');
+export function Login({ onLogin, onRegister }) {
+  const [activeTab, setActiveTab] = useState('login');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [selectedRole, setSelectedRole] = useState(ROLES.CUSTOMER);
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const [registerData, setRegisterData] = useState({
+    name: '',
+    email: '',
+    password: '',
+    repeatPassword: ''
+  });
+  const [registerError, setRegisterError] = useState('');
+  const [registerLoading, setRegisterLoading] = useState(false);
+  const [agreeToTerms, setAgreeToTerms] = useState(false);
+
+  /* ===================== LOGIN ===================== */
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setLoading(true);
 
-    // Check if user exists
-    if (users[username] && users[username].password === password) {
-      const userRole = users[username].role;
-      onLogin({ username, role: userRole });
-    } else {
-      setError('Invalid username or password');
+    try {
+      const trimmedEmail = email.trim();
+      if (!trimmedEmail || !password) {
+        console.error('Login error: Please enter both email and password.');
+        setLoading(false);
+        return;
+      }
+
+      const response = await api.auth.login({
+        email: trimmedEmail,
+        password
+      });
+
+      let responseData = response?.data || response;
+      let token = responseData?.Token || responseData?.token;
+      let userRole = ROLES.CUSTOMER;
+      let userEmail = trimmedEmail;
+
+      if (token) {
+        api.setToken(token);
+        localStorage.setItem('token', token);
+
+        const roleFromToken = extractRoleFromToken(token);
+        if (roleFromToken) userRole = normalizeRole(roleFromToken);
+
+        try {
+          const payload = JSON.parse(atob(token.split('.')[1]));
+          userEmail =
+            payload.email ||
+            payload.Email ||
+            payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress'] ||
+            userEmail;
+        } catch { }
+      }
+
+      onLogin({ email: userEmail, role: userRole, token });
+    } catch (err) {
+      console.error('Login error:', err.message || 'Login failed.', err);
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleRoleLogin = (role) => {
-    setSelectedRole(role);
-    // Auto-fill credentials for demo
-    if (role === ROLES.ADMIN) {
-      setUsername('admin');
-      setPassword('admin123');
-    } else if (role === ROLES.BARBER) {
-      setUsername('barber');
-      setPassword('barber123');
-    } else {
-      setUsername('customer');
-      setPassword('customer123');
+  /* ===================== REGISTER ===================== */
+  const handleRegisterSubmit = async (e) => {
+    e.preventDefault();
+    setRegisterError('');
+
+    if (!registerData.name || !registerData.email || !registerData.password || !registerData.repeatPassword) {
+      console.error('Registration error: Please fill in all required fields.');
+      return;
+    }
+
+    if (registerData.password !== registerData.repeatPassword) {
+      console.error('Registration error: Passwords do not match.');
+      return;
+    }
+
+    if (!agreeToTerms) {
+      console.error('Registration error: Please agree to the terms.');
+      return;
+    }
+
+    setRegisterLoading(true);
+    try {
+      await onRegister(registerData);
+      setActiveTab('login');
+      setRegisterData({ name: '', email: '', password: '', repeatPassword: '' });
+    } catch (err) {
+      console.error('Registration error:', err.message || 'Registration failed.', err);
+    } finally {
+      setRegisterLoading(false);
     }
   };
+
+  const handleRegisterInputChange = (field, value) =>
+    setRegisterData((p) => ({ ...p, [field]: value }));
+
+  /* ===================== UI CLASSES ===================== */
+  const labelCls = 'block text-amber-900 font-medium mb-2';
+
+  const fieldWrap = 'flex items-center gap-3'; // <-- əsas fərq budur (relative yox)
+  const iconWrap =
+    'w-12 h-12 rounded-xl border-2 border-stone-200 bg-stone-50 flex items-center justify-center shrink-0';
+  const iconCls = 'w-5 h-5 text-stone-400';
+
+  const inputCls =
+    'w-full px-3 py-2 border border-amber-300 rounded-md bg-white text-amber-900 ' +
+    'focus:outline-none focus:ring-2 focus:ring-amber-500';
+
+  const alertCls = 'bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm';
+
+  const btnCls =
+    'w-full h-12 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold' +
+    'shadow-lg transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2';
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-amber-100 to-amber-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-lg shadow-xl p-8 max-w-md w-full border border-amber-200">
+    <section className="min-h-screen flex items-center justify-center px-4 bg-gradient-to-br from-amber-50 via-amber-100 to-amber-50">
+      <div className="w-full max-w-md bg-amber-100/90 backdrop-blur-sm rounded-3xl shadow-2xl p-8">
+
+        {/* Tabs */}
+        <div className="flex mb-8 gap-3">
+          {['login', 'register'].map((t) => (
+            <button
+              key={t}
+              onClick={() => {
+                setActiveTab(t);
+                setError('');
+                setRegisterError('');
+              }}
+              className={`flex-1 py-2 px-6 border rounded-md font-semibold text-sm transition ${
+                activeTab === t
+                  ? 'border-amber-700 bg-amber-700 text-white hover:bg-amber-800'
+                  : 'border-amber-700 text-amber-700 hover:bg-amber-50'
+              }`}
+            >
+              {t === 'login' ? 'Sign In' : 'Sign Up'}
+            </button>
+          ))}
+        </div>
+
+        {/* Header */}
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-amber-950 mb-2">Dallas Barber Shop</h1>
-          <p className="text-amber-700">Login to your account</p>
-        </div>
-
-        {/* Role Selection */}
-        <div className="mb-6">
-          <p className="text-sm text-amber-700 mb-3">Login as:</p>
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => handleRoleLogin(ROLES.CUSTOMER)}
-              className={`p-3 rounded-md border-2 transition-colors ${
-                selectedRole === ROLES.CUSTOMER
-                  ? 'border-amber-700 bg-amber-50 text-amber-950'
-                  : 'border-amber-200 text-amber-700 hover:bg-amber-50'
-              }`}
-            >
-              <Users className="w-5 h-5 mx-auto mb-1" />
-              <span className="text-xs font-medium">Customer</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleRoleLogin(ROLES.BARBER)}
-              className={`p-3 rounded-md border-2 transition-colors ${
-                selectedRole === ROLES.BARBER
-                  ? 'border-amber-700 bg-amber-50 text-amber-950'
-                  : 'border-amber-200 text-amber-700 hover:bg-amber-50'
-              }`}
-            >
-              <Scissors className="w-5 h-5 mx-auto mb-1" />
-              <span className="text-xs font-medium">Barber</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleRoleLogin(ROLES.ADMIN)}
-              className={`p-3 rounded-md border-2 transition-colors ${
-                selectedRole === ROLES.ADMIN
-                  ? 'border-amber-700 bg-amber-50 text-amber-950'
-                  : 'border-amber-200 text-amber-700 hover:bg-amber-50'
-              }`}
-            >
-              <Shield className="w-5 h-5 mx-auto mb-1" />
-              <span className="text-xs font-medium">Admin</span>
-            </button>
+          <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-amber-100 flex items-center justify-center">
+            <Lock className="w-7 h-7 text-amber-600" />
           </div>
+          <h1 className="text-3xl font-bold text-stone-900">
+            {activeTab === 'login' ? 'Welcome Back' : 'Create Account'}
+          </h1>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="space-y-2">
-            <label htmlFor="username" className="block text-amber-900 font-medium">
-              Username
-            </label>
-            <div className="relative">
-              <User className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-amber-600" />
+        {/* LOGIN */}
+        {activeTab === 'login' && (
+          <form onSubmit={handleSubmit} className="space-y-6">
+            <div className="space-y-2">
+              <label className={labelCls}>Email</label>
               <input
-                id="username"
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Enter username"
-                className="w-full pl-10 pr-4 py-2 border border-amber-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500"
-                required
+                type="email"
+                className={inputCls}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter your email"
               />
             </div>
-          </div>
 
-          <div className="space-y-2">
-            <label htmlFor="password" className="block text-amber-900 font-medium">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-amber-600" />
+            <div className="space-y-2">
+              <label className={labelCls}>Password</label>
               <input
-                id="password"
                 type="password"
+                className={inputCls}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                className="w-full pl-10 pr-4 py-2 border border-amber-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500"
-                required
+                placeholder="Enter your password"
               />
             </div>
-          </div>
 
-          {error && (
-            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-md">
-              {error}
+
+            <button className="w-full px-6 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2" disabled={loading}>
+              {loading ? <Loader2 className="animate-spin w-5 h-5" /> : 'Sign In'}
+            </button>
+          </form>
+        )}
+
+        {/* REGISTER */}
+        {activeTab === 'register' && (
+          <form onSubmit={handleRegisterSubmit} className="space-y-6">
+            {[
+              ['Full Name', 'name', 'text', 'Enter your full name'],
+              ['Email', 'email', 'email', 'Enter your email'],
+              ['Password', 'password', 'password', 'Enter your password'],
+              ['Confirm Password', 'repeatPassword', 'password', 'Confirm your password']
+            ].map(([label, field, type, placeholder]) => (
+              <div key={field} className="space-y-2">
+                <label className={labelCls}>{label}</label>
+                <input
+                  type={type}
+                  className={inputCls}
+                  value={registerData[field]}
+                  onChange={(e) => handleRegisterInputChange(field, e.target.value)}
+                  placeholder={placeholder}
+                />
+              </div>
+            ))}
+
+            <div className="flex gap-2 items-start text-sm">
+              <input type="checkbox" checked={agreeToTerms} onChange={(e) => setAgreeToTerms(e.target.checked)} />
+              <span>I agree to the terms</span>
             </div>
-          )}
 
-          <button
-            type="submit"
-            className="w-full px-4 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-md transition-colors font-medium"
-          >
-            Login
-          </button>
-        </form>
 
-        <div className="mt-6 text-center text-sm text-amber-600 space-y-1">
-          <p className="font-semibold">Demo Credentials:</p>
-          <p>Customer: <strong>customer</strong> / <strong>customer123</strong></p>
-          <p>Barber: <strong>barber</strong> / <strong>barber123</strong></p>
-          <p>Admin: <strong>admin</strong> / <strong>admin123</strong></p>
-        </div>
+            <button className="w-full px-6 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2" disabled={registerLoading}>
+              {registerLoading ? <Loader2 className="animate-spin w-5 h-5" /> : 'Create Account'}
+            </button>
+          </form>
+        )}
       </div>
-    </div>
+    </section>
   );
 }
-

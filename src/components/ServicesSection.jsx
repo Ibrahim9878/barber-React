@@ -1,73 +1,77 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Clock, Heart, Filter } from 'lucide-react';
-
-export const services = [
-  {
-    id: 'haircut',
-    name: 'Signature Haircut',
-    description: 'Classic cut with clipper and scissor work, including consultation and styling',
-    duration: 45,
-    price: 35,
-    category: 'haircut',
-    popular: true
-  },
-  {
-    id: 'beard-trim',
-    name: 'Beard Trim & Shape',
-    description: 'Professional beard trimming and shaping with hot towel treatment',
-    duration: 30,
-    price: 25,
-    category: 'beard',
-    popular: false
-  },
-  {
-    id: 'haircut-beard',
-    name: 'Haircut & Beard Combo',
-    description: 'Complete grooming package with haircut and beard service',
-    duration: 60,
-    price: 55,
-    category: 'combo',
-    popular: true
-  },
-  {
-    id: 'hot-shave',
-    name: 'Hot Towel Shave',
-    description: 'Traditional straight razor shave with hot towel and premium products',
-    duration: 45,
-    price: 40,
-    category: 'shave',
-    popular: false
-  },
-  {
-    id: 'kids-cut',
-    name: 'Kids Haircut',
-    description: 'Haircut for children 12 and under',
-    duration: 30,
-    price: 25,
-    category: 'haircut',
-    popular: false
-  },
-  {
-    id: 'lineup',
-    name: 'Shape Up / Line Up',
-    description: 'Edge up and line work to freshen your look',
-    duration: 20,
-    price: 20,
-    category: 'haircut',
-    popular: false
-  }
-];
+import api from '../api';
 
 export function ServicesSection({ onBookService, toggleFavorite, isFavorite }) {
   const [filter, setFilter] = useState('all');
   const [sortBy, setSortBy] = useState('popular');
+  const [services, setServices] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Fetch services from API
+  useEffect(() => {
+    const fetchServices = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const response = await api.service.getAllServices({ Page: 1, Size: 100 });
+        
+        // Handle different response structures
+        let servicesList = [];
+        
+        if (Array.isArray(response)) {
+          // Direct array response
+          servicesList = response;
+        } else if (response?.data) {
+          // Wrapped in data property
+          servicesList = Array.isArray(response.data) ? response.data : (response.data?.items || []);
+        } else if (response?.items) {
+          // Has items property
+          servicesList = response.items;
+        } else if (response?.result) {
+          // Has result property
+          servicesList = Array.isArray(response.result) ? response.result : (response.result?.items || []);
+        } else {
+          // Try to find any array property
+          const arrayKeys = Object.keys(response || {}).filter(key => Array.isArray(response[key]));
+          if (arrayKeys.length > 0) {
+            servicesList = response[arrayKeys[0]];
+          }
+        }
+        
+        console.log('ServicesSection - Services API Response:', response);
+        console.log('ServicesSection - Extracted Services List:', servicesList);
+        console.log('ServicesSection - Services Count:', servicesList.length);
+        
+        // Transform API data to match component format
+        const transformedServices = servicesList.map((s, index) => ({
+          id: s.id || s.serviceId || `service-${index}-${Date.now()}`,
+          name: s.name || 'Service',
+          description: s.description || '',
+          duration: s.durationInMinutes || 30,
+          price: s.price || 0,
+          category: s.category || 'all',
+          popular: s.popular || false
+        }));
+        
+        console.log('ServicesSection - Transformed Services:', transformedServices);
+        setServices(transformedServices);
+      } catch (err) {
+        console.error('Error fetching services from API:', err);
+        const errorMessage = err.message || 'Failed to load services. Please try again.';
+        const errorDetails = err.status ? ` (Status: ${err.status})` : '';
+        setError(`${errorMessage}${errorDetails}. Make sure the API server is running on http://localhost:5232`);
+        setServices([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchServices();
+  }, []);
 
   const categories = [
-    { value: 'all', label: 'All Services' },
-    { value: 'haircut', label: 'Haircuts' },
-    { value: 'beard', label: 'Beard' },
-    { value: 'shave', label: 'Shaves' },
-    { value: 'combo', label: 'Combos' }
+    { value: 'all', label: 'All Services' }
   ];
 
   const filteredServices = services
@@ -88,6 +92,16 @@ export function ServicesSection({ onBookService, toggleFavorite, isFavorite }) {
           <p className="text-amber-800 max-w-2xl mx-auto">
             Choose from our range of premium grooming services
           </p>
+          {loading && <p className="text-sm text-amber-700 mt-2">Loading services...</p>}
+          {error && (
+            <div className="mt-2 p-3 bg-red-50 border border-red-200 rounded-md max-w-md mx-auto">
+              <p className="text-sm text-red-700 font-medium">Error: {error}</p>
+              <p className="text-xs text-red-600 mt-1">Check browser console for details.</p>
+            </div>
+          )}
+          {!loading && !error && services.length === 0 && (
+            <p className="text-sm text-amber-700 mt-2">No Services</p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 mb-8">

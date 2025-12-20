@@ -35,7 +35,7 @@ export function HeroSection({ onBookNow }) {
               ))}
             </div>
 
-            <button onClick={onBookNow} className="px-6 py-3 bg-amber-700 hover:bg-amber-800 text-white rounded-md transition-colors">
+            <button onClick={onBookNow} className="px-6 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-md transition-colors">
               Book Your Appointment
             </button>
           </div>

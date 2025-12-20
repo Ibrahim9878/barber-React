@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Users, Scissors, LogOut, Home } from 'lucide-react';
+import { Users, Scissors, LogOut, Home, Sparkles } from 'lucide-react';
 import { AdminBarbers } from './AdminBarbers';
 import { AdminCustomers } from './AdminCustomers';
+import { AdminServices } from './AdminServices';
 
 export function AdminPanel({ onLogout, onBackToSite }) {
   const [activeTab, setActiveTab] = useState('barbers');
@@ -14,7 +15,7 @@ export function AdminPanel({ onLogout, onBackToSite }) {
           <div className="flex items-center justify-between">
             <div>
               <h1 className="text-2xl font-bold text-amber-950">Admin Panel</h1>
-              <p className="text-sm text-amber-700">Dallas Barber Shop Management</p>
+              <p className="text-sm text-amber-700">TrioCut Barber Shop Management</p>
             </div>
             <div className="flex items-center gap-3">
               <button
@@ -26,9 +27,9 @@ export function AdminPanel({ onLogout, onBackToSite }) {
               </button>
               <button
                 onClick={onLogout}
-                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-md transition-colors flex items-center gap-2"
+                className="group px-4 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-lg transition-all duration-200 flex items-center gap-2 shadow-md hover:shadow-lg transform hover:scale-105 active:scale-95 font-medium"
               >
-                <LogOut className="w-4 h-4" />
+                <LogOut className="w-4 h-4 transition-transform group-hover:rotate-12" />
                 Logout
               </button>
             </div>
@@ -66,6 +67,19 @@ export function AdminPanel({ onLogout, onBackToSite }) {
                 <span>Customers</span>
               </div>
             </button>
+            <button
+              onClick={() => setActiveTab('services')}
+              className={`px-6 py-4 font-medium transition-colors border-b-2 ${
+                activeTab === 'services'
+                  ? 'border-amber-700 text-amber-950'
+                  : 'border-transparent text-amber-700 hover:text-amber-950'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-5 h-5" />
+                <span>Services</span>
+              </div>
+            </button>
           </div>
         </div>
       </div>
@@ -74,6 +88,7 @@ export function AdminPanel({ onLogout, onBackToSite }) {
       <div className="container mx-auto px-4 py-8">
         {activeTab === 'barbers' && <AdminBarbers />}
         {activeTab === 'customers' && <AdminCustomers />}
+        {activeTab === 'services' && <AdminServices />}
       </div>
     </div>
   );

@@ -1,57 +1,170 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import CalendarComponent from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
-import { Calendar as CalendarIcon, Clock, User, Phone, Mail, LogOut, Home } from 'lucide-react';
+import { Calendar as CalendarIcon, Clock, User, Phone, Mail, LogOut, Home, Loader2, AlertCircle } from 'lucide-react';
+import api from '../api';
 
-// Mock appointments data
-const generateAppointments = () => {
-  const appointments = [];
-  const today = new Date();
-  const customers = [
-    { id: '1', name: 'John Doe', email: 'john.doe@example.com', phone: '(214) 555-0123' },
-    { id: '2', name: 'Marcus Thompson', email: 'marcus.t@example.com', phone: '(214) 555-0124' },
-    { id: '3', name: 'Robert Kim', email: 'robert.kim@example.com', phone: '(214) 555-0125' },
-    { id: '4', name: 'Alex Martinez', email: 'alex.m@example.com', phone: '(214) 555-0126' },
-    { id: '5', name: 'Chris Peterson', email: 'chris.p@example.com', phone: '(214) 555-0127' }
-  ];
-
-  const services = ['Signature Haircut', 'Beard Trim & Shape', 'Haircut & Beard Combo', 'Hot Towel Shave'];
-  const timeSlots = ['9:00 AM', '9:30 AM', '10:00 AM', '10:30 AM', '11:00 AM', '11:30 AM', '12:00 PM', '12:30 PM', '1:00 PM', '1:30 PM', '2:00 PM', '2:30 PM', '3:00 PM', '3:30 PM', '4:00 PM', '4:30 PM', '5:00 PM', '5:30 PM'];
-
-  // Generate appointments for next 14 days
-  for (let i = 0; i < 14; i++) {
-    const date = new Date(today);
-    date.setDate(today.getDate() + i);
-
-    // 2-4 appointments per day
-    const numAppointments = Math.floor(Math.random() * 3) + 2;
-    for (let j = 0; j < numAppointments; j++) {
-      const customer = customers[Math.floor(Math.random() * customers.length)];
-      const service = services[Math.floor(Math.random() * services.length)];
-      const timeSlot = timeSlots[Math.floor(Math.random() * timeSlots.length)];
-
-      appointments.push({
-        id: `appt-${i}-${j}`,
-        date: new Date(date),
-        time: timeSlot,
-        customer: customer,
-        service: service,
-        status: Math.random() > 0.2 ? 'confirmed' : 'pending'
-      });
-    }
+// Transform API appointment data to component format
+const transformAppointment = (apiAppointment) => {
+  // Handle different API response structures
+  const appointment = apiAppointment;
+  
+  // Extract date - could be ISO string, Date object, or separate date/time fields
+  let appointmentDate;
+  if (appointment.date) {
+    appointmentDate = new Date(appointment.date);
+  } else if (appointment.appointmentDate) {
+    appointmentDate = new Date(appointment.appointmentDate);
+  } else if (appointment.scheduledDate) {
+    appointmentDate = new Date(appointment.scheduledDate);
+  } else {
+    // Fallback: use current date if no date found
+    appointmentDate = new Date();
   }
 
-  return appointments.sort((a, b) => {
-    if (a.date.getTime() !== b.date.getTime()) {
-      return a.date.getTime() - b.date.getTime();
-    }
-    return a.time.localeCompare(b.time);
-  });
+  // Extract time - could be separate time field or part of datetime
+  let time = appointment.time || appointment.appointmentTime || appointment.scheduledTime;
+  if (!time && appointmentDate) {
+    // Extract time from datetime if time is not separate
+    const hours = appointmentDate.getHours();
+    const minutes = appointmentDate.getMinutes();
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    const displayHours = hours % 12 || 12;
+    time = `${displayHours}:${minutes.toString().padStart(2, '0')} ${ampm}`;
+  }
+
+  // Extract customer information
+  let customer;
+  if (appointment.customer && typeof appointment.customer === 'object') {
+    // Customer is already an object
+    customer = {
+      id: appointment.customer.id || appointment.customerId || 'unknown',
+      name: appointment.customer.name || 
+            `${appointment.customer.firstName || ''} ${appointment.customer.lastName || ''}`.trim() ||
+            appointment.CustomerName ||
+            appointment.customerName ||
+            'Unknown Customer',
+      email: appointment.customer.email || appointment.customerEmail || '',
+      phone: appointment.customer.phone || appointment.customer.phoneNumber || appointment.customerPhone || ''
+    };
+  } else {
+    // Customer data is in separate fields
+    customer = {
+      id: appointment.customerId || 'unknown',
+      name: appointment.CustomerName || appointment.customerName || 'Unknown Customer',
+      email: appointment.customerEmail || '',
+      phone: appointment.customerPhone || ''
+    };
+  }
+
+  // Extract service information
+  const service = appointment.serviceName || 
+                 appointment.service?.name || 
+                 appointment.serviceName ||
+                 'Service';
+
+  // Extract status
+  const status = appointment.status?.toLowerCase() || 
+                appointment.appointmentStatus?.toLowerCase() || 
+                'pending';
+
+  return {
+    id: appointment.id || appointment.appointmentId || `appt-${Date.now()}-${Math.random()}`,
+    date: appointmentDate,
+    time: time || '9:00 AM',
+    customer: customer,
+    service: service,
+    status: status === 'confirmed' || status === 'completed' ? 'confirmed' : 'pending'
+  };
 };
 
-export function BarberPanel({ onLogout, onBackToSite }) {
-  const [appointments] = useState(generateAppointments());
+export function BarberPanel({ onLogout, onBackToSite, user }) {
+  const [appointments, setAppointments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [selectedDate, setSelectedDate] = useState(new Date());
+
+  // Fetch appointments from API
+  const fetchAppointments = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      // Get barber email from user object
+      const barberEmail = user?.email;
+      if (!barberEmail) {
+        console.error('Barber email not found. Please log in again.');
+        setAppointments([]);
+        setLoading(false);
+        return;
+      }
+
+      // Use Appointment API to get appointments by barber email (case-sensitive: BarberEmail)
+      const response = await api.appointment.getByBarberEmail({ 
+        BarberEmail: barberEmail,
+        Page: 1, 
+        Size: 1000 
+      });
+      
+      // Handle different response structures
+      let appointmentsList = [];
+      
+      if (Array.isArray(response)) {
+        appointmentsList = response;
+      } else if (response?.data) {
+        appointmentsList = Array.isArray(response.data) ? response.data : (response.data?.items || []);
+      } else if (response?.items) {
+        appointmentsList = response.items;
+      } else if (response?.result) {
+        appointmentsList = Array.isArray(response.result) ? response.result : (response.result?.items || []);
+      } else {
+        // Try to find any array property
+        const arrayKeys = Object.keys(response || {}).filter(key => Array.isArray(response[key]));
+        if (arrayKeys.length > 0) {
+          appointmentsList = response[arrayKeys[0]];
+        }
+      }
+
+      // Only log in development
+      if (import.meta.env.DEV) {
+        console.log('BarberPanel - Appointments API Response:', response);
+        console.log('BarberPanel - Extracted Appointments List:', appointmentsList);
+      }
+
+      // Transform API data to component format
+      const transformedAppointments = appointmentsList.map(transformAppointment);
+
+      // Sort appointments by date and time
+      const sortedAppointments = transformedAppointments.sort((a, b) => {
+        if (a.date.getTime() !== b.date.getTime()) {
+          return a.date.getTime() - b.date.getTime();
+        }
+        return a.time.localeCompare(b.time);
+      });
+
+      setAppointments(sortedAppointments);
+    } catch (err) {
+      // Handle 401/403 errors (unauthorized/forbidden)
+      if (err.status === 401 || err.status === 403) {
+        setError('You are not authorized to view appointments. Please log in again.');
+        setAppointments([]);
+      } else if (err.status === 404 || err.message?.includes('404') || err.message?.includes('Not Found')) {
+        // Silently handle 404 - endpoint might not exist yet
+        setAppointments([]);
+        setError(null);
+      } else {
+        // Show error for other errors
+        console.error('Error fetching appointments:', err);
+        console.error('Error fetching appointments:', err.message || 'Failed to load appointments. Please try again later.', err);
+        setAppointments([]);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAppointments();
+  }, []);
 
   const getAppointmentsForDate = (date) => {
     if (!date) return [];
@@ -87,9 +200,9 @@ export function BarberPanel({ onLogout, onBackToSite }) {
               </button>
               <button
                 onClick={onLogout}
-                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-md transition-colors flex items-center gap-2"
+                className="group px-4 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-lg transition-all duration-200 flex items-center gap-2 shadow-md hover:shadow-lg transform hover:scale-105 active:scale-95 font-medium"
               >
-                <LogOut className="w-4 h-4" />
+                <LogOut className="w-4 h-4 transition-transform group-hover:rotate-12" />
                 Logout
               </button>
             </div>
@@ -97,7 +210,7 @@ export function BarberPanel({ onLogout, onBackToSite }) {
         </div>
       </header>
 
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-8 pb-16">
         <div className="grid lg:grid-cols-4 gap-6">
           {/* Calendar - Left Side */}
           <div className="lg:col-span-1">
@@ -120,7 +233,12 @@ export function BarberPanel({ onLogout, onBackToSite }) {
               </div>
 
               <div className="max-h-[600px] overflow-y-auto">
-                {selectedAppointments.length === 0 ? (
+                {loading ? (
+                  <div className="text-center py-12 text-amber-700">
+                    <Loader2 className="w-16 h-16 mx-auto mb-4 text-amber-300 animate-spin" />
+                    <p className="text-lg">Loading appointments...</p>
+                  </div>
+                ) : selectedAppointments.length === 0 ? (
                   <div className="text-center py-12 text-amber-700">
                     <CalendarIcon className="w-16 h-16 mx-auto mb-4 text-amber-300" />
                     <p className="text-lg">No appointments scheduled</p>
@@ -151,14 +269,18 @@ export function BarberPanel({ onLogout, onBackToSite }) {
                             <User className="w-6 h-6 text-amber-600" />
                             <span className="font-medium text-lg text-amber-950">{appointment.customer.name}</span>
                           </div>
-                          <div className="flex items-center gap-2 mb-2 text-lg text-amber-700">
-                            <Mail className="w-5 h-5" />
-                            <span>{appointment.customer.email}</span>
-                          </div>
-                          <div className="flex items-center gap-2 text-lg text-amber-700">
-                            <Phone className="w-5 h-5" />
-                            <span>{appointment.customer.phone}</span>
-                          </div>
+                          {appointment.customer.email && (
+                            <div className="flex items-center gap-2 mb-2 text-lg text-amber-700">
+                              <Mail className="w-5 h-5" />
+                              <span>{appointment.customer.email}</span>
+                            </div>
+                          )}
+                          {appointment.customer.phone && (
+                            <div className="flex items-center gap-2 text-lg text-amber-700">
+                              <Phone className="w-5 h-5" />
+                              <span>{appointment.customer.phone}</span>
+                            </div>
+                          )}
                         </div>
 
                         <div className="pt-3 border-t border-amber-100">
@@ -176,7 +298,7 @@ export function BarberPanel({ onLogout, onBackToSite }) {
         </div>
 
         {/* Statistics */}
-        <div className="mt-6 grid md:grid-cols-3 gap-6">
+        <div className="mt-16 grid md:grid-cols-3 gap-6">
           <div className="bg-white border border-amber-200 rounded-lg shadow-sm p-6">
             <div className="flex items-center gap-3">
               <div className="p-3 bg-amber-100 rounded-lg">
